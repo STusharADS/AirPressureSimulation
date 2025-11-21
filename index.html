@@ -3,15 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Air Pressure Visualization Lab</title>
+    <title>Air Pressure Lab v2.1: Realistic Wind</title>
     <style>
         :root {
             --bg-color: #0f172a;
             --panel-bg: #1e293b;
             --text-color: #e2e8f0;
             --accent: #38bdf8;
+            --accent-hover: #0ea5e9;
             --danger: #f43f5e;
             --success: #22c55e;
+            --ai-color: #a855f7;
+            --fan-color: #fbbf24;
         }
 
         body {
@@ -72,7 +75,7 @@
 
         /* Controls Sidebar */
         #controls {
-            width: 300px;
+            width: 320px;
             background-color: var(--panel-bg);
             padding: 20px;
             border-left: 1px solid #334155;
@@ -90,6 +93,16 @@
             border: 1px solid #334155;
         }
 
+        .control-group.ai-group {
+            border-color: var(--ai-color);
+            background: rgba(168, 85, 247, 0.1);
+        }
+        
+        .control-group.fan-group {
+            border-color: var(--fan-color);
+            background: rgba(251, 191, 36, 0.05);
+        }
+
         .control-group h3 {
             margin-top: 0;
             margin-bottom: 10px;
@@ -97,7 +110,13 @@
             color: var(--accent);
             border-bottom: 1px solid #475569;
             padding-bottom: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
         }
+
+        .control-group.ai-group h3 { color: var(--ai-color); }
+        .control-group.fan-group h3 { color: var(--fan-color); }
 
         label {
             display: flex;
@@ -155,7 +174,66 @@
             color: #cbd5e1;
         }
 
-        .highlight { color: var(--accent); font-weight: bold; }
+        /* AI Chat Styles */
+        .ai-btn {
+            width: 100%;
+            padding: 8px;
+            background-color: var(--ai-color);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: background 0.2s;
+            margin-bottom: 10px;
+        }
+        
+        .ai-btn:hover {
+            background-color: #9333ea;
+        }
+
+        .ai-btn:disabled {
+            opacity: 0.7;
+            cursor: wait;
+        }
+
+        .ai-input {
+            width: 100%;
+            padding: 8px;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid #475569;
+            border-radius: 6px;
+            color: white;
+            margin-bottom: 10px;
+            box-sizing: border-box; 
+        }
+
+        .ai-response {
+            font-size: 0.85rem;
+            background: rgba(0,0,0,0.3);
+            padding: 10px;
+            border-radius: 6px;
+            border-left: 3px solid var(--ai-color);
+            margin-top: 10px;
+            min-height: 40px;
+            white-space: pre-wrap;
+        }
+
+        .loading-dots:after {
+            content: '.';
+            animation: dots 1.5s steps(5, end) infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60% { content: '...'; }
+            80%, 100% { content: ''; }
+        }
 
     </style>
 </head>
@@ -182,7 +260,34 @@
         
         <div class="info-box">
             <p><strong>Concept:</strong> Air molecules have mass (Gravity pulls them down) but also high energy (Temperature makes them fly).</p>
-            <p>Pressure is just molecules banging into you.</p>
+        </div>
+
+        <!-- AI Tutor Section -->
+        <div class="control-group ai-group">
+            <h3>AI Physics Tutor ✨</h3>
+            
+            <button id="btn-explain-state" class="ai-btn">
+                <span>✨ Explain This State</span>
+            </button>
+            
+            <div style="border-top: 1px solid #475569; margin: 10px 0; padding-top: 10px;">
+                <input type="text" id="ai-question" class="ai-input" placeholder="Ask a physics question...">
+                <button id="btn-ask-ai" class="ai-btn" style="background-color: #475569; font-size: 0.8rem;">
+                    Ask AI
+                </button>
+            </div>
+
+            <div id="ai-output" class="ai-response" style="display:none;"></div>
+        </div>
+        
+        <!-- Fan Controls -->
+        <div class="control-group fan-group">
+            <h3>🌬️ Wind Fan</h3>
+            <label>
+                Fan Speed
+                <span id="val-wind" class="value-display">OFF</span>
+            </label>
+            <input type="range" id="inp-wind" min="0" max="10" step="0.5" value="0">
         </div>
 
         <!-- Physics Controls -->
@@ -249,7 +354,7 @@
 
 <script>
 /**
- * AIR PRESSURE SIMULATION ENGINE
+ * AIR PRESSURE SIMULATION ENGINE v2
  */
 
 const canvas = document.getElementById('simCanvas');
@@ -260,15 +365,16 @@ let config = {
     particleCount: 800,
     gravity: 0.15,
     baseSpeed: 8,
+    windSpeed: 0, // New variable
     radius: 3,
-    friction: 1, // 1 = no energy loss (elastic)
+    friction: 1,
     showTrails: false,
     heatMap: false
 };
 
 let width, height;
 let particles = [];
-let impacts = []; // To store visual "hit" markers
+let impacts = [];
 
 // The "Person" / Observer object
 const observer = {
@@ -277,8 +383,12 @@ const observer = {
     pressure: { top: 0, side: 0, bottom: 0 }
 };
 
-// Pressure calculation buffers (to smooth out the numbers)
+// Fan Animation State
+let fanAngle = 0;
+
+// Pressure buffers
 let pressureBuffer = { top: [], side: [], bottom: [] };
+let currentAvgPressure = { top: 0, side: 0, bottom: 0 };
 const BUFFER_SIZE = 20; 
 
 // --- Initialization ---
@@ -301,10 +411,10 @@ class Particle {
 
     reset() {
         this.x = Math.random() * width;
-        this.y = Math.random() * (height * 0.8); // Start in top 80%
+        this.y = Math.random() * (height * 0.8);
         
         const angle = Math.random() * Math.PI * 2;
-        const speed = config.baseSpeed * (0.5 + Math.random()); // Variation
+        const speed = config.baseSpeed * (0.5 + Math.random());
         
         this.vx = Math.cos(angle) * speed;
         this.vy = Math.sin(angle) * speed;
@@ -314,6 +424,15 @@ class Particle {
     update() {
         // Apply Gravity
         this.vy += config.gravity;
+
+        // Apply Wind (Corrected Logic)
+        // Only affects particles in the "Stream" (Height of fan)
+        if(config.windSpeed > 0) {
+            // Fan is near bottom, so checks if particle is low enough
+            if (this.y > height - 250) { 
+                this.vx += config.windSpeed * 0.05; 
+            }
+        }
 
         // Move
         this.x += this.vx;
@@ -328,6 +447,8 @@ class Particle {
         if (this.y + this.radius > height) {
             this.y = height - this.radius;
             this.vy *= -1;
+            // Simple ground friction if gravity is high, stops infinite bouncing
+            if (config.gravity > 0.1) this.vx *= 0.99;
         }
         // Ceiling
         else if (this.y - this.radius < 0) {
@@ -338,14 +459,13 @@ class Particle {
         // Walls
         if (this.x + this.radius > width) {
             this.x = width - this.radius;
-            this.vx *= -1;
+            this.vx *= -0.9; // Lose a bit of energy on wall hit to prevent wind infinite speed
         } else if (this.x - this.radius < 0) {
             this.x = this.radius;
-            this.vx *= -1;
+            this.vx *= -0.9;
         }
 
         // --- Interaction with Observer (The Person) ---
-        // Axis Aligned Bounding Box check
         if (this.x > observer.x - this.radius && 
             this.x < observer.x + observer.w + this.radius &&
             this.y > observer.y - this.radius && 
@@ -356,17 +476,12 @@ class Particle {
     }
 
     resolveObserverCollision() {
-        // Determine which side was hit based on previous position vs current
-        // For simplicity in high speed, we look at penetration depth
-        
         const distLeft = Math.abs(this.x - observer.x);
         const distRight = Math.abs(this.x - (observer.x + observer.w));
         const distTop = Math.abs(this.y - observer.y);
         const distBottom = Math.abs(this.y - (observer.y + observer.h));
 
-        // Find minimum penetration to guess side
         const min = Math.min(distLeft, distRight, distTop, distBottom);
-
         let impactForce = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
         let hitType = '';
 
@@ -379,7 +494,7 @@ class Particle {
             this.vy *= -1;
             this.y = observer.y + observer.h + this.radius;
             hitType = 'bottom';
-            recordPressure('bottom', impactForce); // Rare unless floating
+            recordPressure('bottom', impactForce);
         } else if (min === distLeft) {
             this.vx *= -1;
             this.x = observer.x - this.radius;
@@ -392,7 +507,6 @@ class Particle {
             recordPressure('side', impactForce);
         }
 
-        // Add visual impact effect
         impacts.push({x: this.x, y: this.y, life: 1.0, type: hitType});
     }
 
@@ -402,7 +516,8 @@ class Particle {
         
         if (config.heatMap) {
             const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
-            const hue = Math.max(200 - (speed * 10), 0); // Blue to Red
+            // Adjust hue logic for potentially higher wind speeds
+            const hue = Math.max(240 - (speed * 15), 0); // Blue (slow) to Red (fast)
             ctx.fillStyle = `hsl(${hue}, 70%, 60%)`;
         } else {
             ctx.fillStyle = 'rgba(255,255,255,0.8)';
@@ -421,32 +536,86 @@ function initParticles() {
 // --- Pressure Logic ---
 
 function recordPressure(side, force) {
-    // Add force to current frame's buffer
     observer.pressure[side] += force;
 }
 
 function updateGauges() {
-    // Smooth out the chaotic random hits
     ['top', 'side', 'bottom'].forEach(side => {
         pressureBuffer[side].push(observer.pressure[side]);
         if(pressureBuffer[side].length > BUFFER_SIZE) pressureBuffer[side].shift();
         
-        // Calculate average
         let avg = pressureBuffer[side].reduce((a,b) => a+b, 0) / pressureBuffer[side].length;
+        currentAvgPressure[side] = Math.floor(avg * 5);
         
-        // Scale for display (arbitrary scale factor)
-        let displayVal = Math.floor(avg * 5); 
+        // Adjust scale dynamically because wind can create HUGE pressure
+        let scaleMax = config.windSpeed > 0 ? 400 : 200; // Dynamic scaling
+        let percent = Math.min((currentAvgPressure[side] / scaleMax) * 100, 100);
+
+        document.getElementById(`text-${side}`).innerText = currentAvgPressure[side];
+        document.getElementById(`bar-${side}`).style.width = percent + '%';
         
-        // Update DOM
-        document.getElementById(`text-${side}`).innerText = displayVal;
-        document.getElementById(`bar-${side}`).style.width = Math.min(displayVal / 2, 100) + '%';
-        
-        // Reset counter for next frame
         observer.pressure[side] = 0; 
     });
 }
 
 // --- Rendering ---
+
+function drawFan() {
+    // Draw fan on the left wall
+    const fanX = 0;
+    const fanY = height - 150;
+    const fanSize = 80;
+
+    ctx.save();
+    
+    // Fan Stand
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, fanY, 20, height - fanY);
+
+    // Fan Casing
+    ctx.translate(20, fanY);
+    ctx.beginPath();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 4;
+    ctx.arc(0, 0, fanSize/2 + 5, 0, Math.PI*2);
+    ctx.stroke();
+
+    // Fan Blades (Rotate)
+    if (config.windSpeed > 0) {
+        fanAngle += config.windSpeed * 0.1;
+    }
+    
+    ctx.rotate(fanAngle);
+    ctx.fillStyle = config.windSpeed > 0 ? '#fbbf24' : '#94a3b8'; // Yellow if ON
+    
+    for(let i=0; i<3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(0, -15, 10, 35, 0, 0, Math.PI*2);
+        ctx.fill();
+        ctx.rotate((Math.PI*2)/3);
+    }
+    
+    // Center Hub
+    ctx.beginPath();
+    ctx.arc(0,0, 8, 0, Math.PI*2);
+    ctx.fillStyle = '#475569';
+    ctx.fill();
+
+    ctx.restore();
+
+    // Wind Lines (Visual effect)
+    if (config.windSpeed > 0) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for(let i=0; i<5; i++) {
+            let lineY = fanY + (i*20) - 40 + Math.sin(Date.now()/100 + i)*10;
+            ctx.moveTo(60, lineY);
+            ctx.lineTo(200, lineY);
+        }
+        ctx.stroke();
+    }
+}
 
 function drawObserver() {
     ctx.fillStyle = '#475569';
@@ -457,7 +626,7 @@ function drawObserver() {
     ctx.lineWidth = 2;
     ctx.strokeRect(observer.x, observer.y, observer.w, observer.h);
 
-    // Draw a simple face to indicate orientation
+    // Draw face
     ctx.fillStyle = '#94a3b8';
     ctx.beginPath();
     ctx.arc(observer.x + observer.w/2, observer.y + 30, 15, 0, Math.PI*2); // Head
@@ -485,24 +654,21 @@ function drawImpacts() {
 function animate() {
     // Clear Canvas
     if (config.showTrails) {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.2)'; // Trail effect
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
         ctx.fillRect(0, 0, width, height);
     } else {
         ctx.clearRect(0, 0, width, height);
     }
 
-    // Draw Particles
+    drawFan();
+    
     particles.forEach(p => {
         p.update();
         p.draw();
     });
 
-    // Draw Observer
     drawObserver();
-
-    // Draw Impacts
     drawImpacts();
-
     updateGauges();
 
     requestAnimationFrame(animate);
@@ -526,17 +692,20 @@ document.getElementById('inp-gravity').addEventListener('input', (e) => {
 
 // Speed
 document.getElementById('inp-speed').addEventListener('input', (e) => {
-    // We need to re-normalize velocities to new speed
     let newSpeed = parseFloat(e.target.value);
     let ratio = newSpeed / config.baseSpeed;
     config.baseSpeed = newSpeed;
-    
     particles.forEach(p => {
         p.vx *= ratio;
         p.vy *= ratio;
     });
-    
     document.getElementById('val-speed').innerText = newSpeed > 15 ? "Hot" : (newSpeed < 4 ? "Cold" : "Normal");
+});
+
+// Wind Fan
+document.getElementById('inp-wind').addEventListener('input', (e) => {
+    config.windSpeed = parseFloat(e.target.value);
+    document.getElementById('val-wind').innerText = config.windSpeed === 0 ? "OFF" : config.windSpeed.toFixed(1);
 });
 
 document.getElementById('chk-trails').addEventListener('change', (e) => {
@@ -551,6 +720,86 @@ document.getElementById('chk-heat').addEventListener('change', (e) => {
 window.addEventListener('resize', () => {
     resize();
     initParticles();
+});
+
+/* -------------------------------------------------------------------------- */
+/* GEMINI AI INTEGRATION                         */
+/* -------------------------------------------------------------------------- */
+
+const outputDiv = document.getElementById('ai-output');
+const apiKey = ""; // System will provide key
+
+async function callGemini(userPrompt) {
+    if (!apiKey) {
+        console.warn("API Key missing");
+    }
+    
+    // 1. Build Context
+    const systemState = `
+    The user is viewing a 2D physics simulation of air pressure.
+    Current Settings:
+    - Gravity: ${config.gravity.toFixed(2)} (Scale 0.0 to 0.5). 
+    - Particle Speed (Temp): ${config.baseSpeed} (Scale 1 to 20).
+    - Fan/Wind Speed: ${config.windSpeed} (Scale 0 to 10). 
+      (Note: If wind > 0, particles are being accelerated horizontally).
+    
+    Observed Pressure on Person:
+    - Head (Top): ${currentAvgPressure.top}
+    - Body (Side): ${currentAvgPressure.side}
+    - Feet (Bottom): ${currentAvgPressure.bottom}
+    
+    Task: act as a friendly physics tutor named "Dr. Pascal". 
+    Explain what is happening based on the data above. 
+    If Wind Speed is high, explain how this adds dynamic pressure to the side impacts.
+    Keep it short (max 3 sentences). Use simple analogies.
+    `;
+
+    const fullPrompt = userPrompt ? userPrompt : "Analyze the current simulation state and explain why the pressure is distributed this way.";
+
+    outputDiv.style.display = 'block';
+    outputDiv.innerHTML = '<span class="loading-dots">Thinking</span>';
+    
+    try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [{ text: "System Context: " + systemState + "\nUser Question: " + fullPrompt }]
+                }]
+            })
+        });
+
+        const data = await response.json();
+        
+        if(data.error) {
+            outputDiv.innerText = "Error: " + data.error.message;
+            return;
+        }
+        
+        const aiText = data.candidates[0].content.parts[0].text;
+        outputDiv.innerText = aiText;
+
+    } catch (e) {
+        outputDiv.innerText = "Connection error. Please try again.";
+        console.error(e);
+    }
+}
+
+document.getElementById('btn-explain-state').addEventListener('click', () => {
+    callGemini(null);
+});
+
+document.getElementById('btn-ask-ai').addEventListener('click', () => {
+    const q = document.getElementById('ai-question').value;
+    if(q.trim()) callGemini(q);
+});
+
+document.getElementById('ai-question').addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+        const q = document.getElementById('ai-question').value;
+        if(q.trim()) callGemini(q);
+    }
 });
 
 resize();
