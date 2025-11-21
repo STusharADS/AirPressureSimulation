@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Pressure Visualization Lab</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --text-color: #e2e8f0;
+            --accent: #38bdf8;
+            --danger: #f43f5e;
+            --success: #22c55e;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* Layout */
+        header {
+            padding: 15px 20px;
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid #334155;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+        }
+
+        h1 { margin: 0; font-size: 1.2rem; color: var(--accent); }
+        .subtitle { font-size: 0.8rem; color: #94a3b8; }
+
+        #main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* Simulation Canvas Area */
+        #canvas-wrapper {
+            position: relative;
+            flex: 1;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Floating Stats/Labels on Canvas */
+        .world-label {
+            position: absolute;
+            color: rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-size: 12px;
+        }
+
+        /* Controls Sidebar */
+        #controls {
+            width: 300px;
+            background-color: var(--panel-bg);
+            padding: 20px;
+            border-left: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            overflow-y: auto;
+            box-shadow: -5px 0 15px rgba(0,0,0,0.3);
+        }
+
+        .control-group {
+            background: rgba(0,0,0,0.2);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+        }
+
+        .control-group h3 {
+            margin-top: 0;
+            margin-bottom: 10px;
+            font-size: 0.9rem;
+            color: var(--accent);
+            border-bottom: 1px solid #475569;
+            padding-bottom: 5px;
+        }
+
+        label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            margin-bottom: 5px;
+        }
+
+        input[type=range] {
+            width: 100%;
+            margin-bottom: 10px;
+            cursor: pointer;
+        }
+
+        .value-display {
+            font-family: monospace;
+            color: var(--success);
+        }
+
+        /* Gauges */
+        .gauge-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .gauge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.8rem;
+        }
+
+        .gauge-bar-bg {
+            flex: 1;
+            height: 8px;
+            background: #334155;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .gauge-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--accent);
+            transition: width 0.2s;
+        }
+
+        .gauge-val { width: 40px; text-align: right; font-family: monospace; }
+
+        /* Legend / Help */
+        .info-box {
+            font-size: 0.8rem;
+            line-height: 1.4;
+            color: #cbd5e1;
+        }
+
+        .highlight { color: var(--accent); font-weight: bold; }
+
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1>Atmospheric Pressure Simulator</h1>
+        <div class="subtitle">Why air pushes from all directions</div>
+    </div>
+    <div style="font-size: 0.8rem; color: #aaa;">
+        FPS: <span id="fps-counter">60</span>
+    </div>
+</header>
+
+<div id="main-container">
+    <div id="canvas-wrapper">
+        <canvas id="simCanvas"></canvas>
+        <div class="world-label" style="top: 10px; left: 50%; transform: translateX(-50%);">Upper Atmosphere</div>
+        <div class="world-label" style="bottom: 10px; left: 50%; transform: translateX(-50%);">Ground Level</div>
+    </div>
+
+    <div id="controls">
+        
+        <div class="info-box">
+            <p><strong>Concept:</strong> Air molecules have mass (Gravity pulls them down) but also high energy (Temperature makes them fly).</p>
+            <p>Pressure is just molecules banging into you.</p>
+        </div>
+
+        <!-- Physics Controls -->
+        <div class="control-group">
+            <h3>Atmosphere Controls</h3>
+            
+            <label>
+                Density (Particles)
+                <span id="val-count" class="value-display">800</span>
+            </label>
+            <input type="range" id="inp-count" min="100" max="2000" step="100" value="800">
+
+            <label>
+                Gravity (Weight)
+                <span id="val-gravity" class="value-display">Normal</span>
+            </label>
+            <input type="range" id="inp-gravity" min="0" max="0.5" step="0.01" value="0.15">
+
+            <label>
+                Temperature (Speed)
+                <span id="val-speed" class="value-display">High</span>
+            </label>
+            <input type="range" id="inp-speed" min="1" max="20" step="1" value="8">
+        </div>
+
+        <!-- Real-time Data -->
+        <div class="control-group">
+            <h3>Pressure on Observer</h3>
+            <div style="text-align: center; margin-bottom: 10px; font-size: 0.8rem; color: #888;">
+                (Force of impacts per second)
+            </div>
+            
+            <div class="gauge-container">
+                <div class="gauge">
+                    <span>Top (Head)</span>
+                    <div class="gauge-bar-bg"><div id="bar-top" class="gauge-bar-fill" style="background: #f43f5e;"></div></div>
+                    <span id="text-top" class="gauge-val">0</span>
+                </div>
+                <div class="gauge">
+                    <span>Sides (Body)</span>
+                    <div class="gauge-bar-bg"><div id="bar-side" class="gauge-bar-fill" style="background: #38bdf8;"></div></div>
+                    <span id="text-side" class="gauge-val">0</span>
+                </div>
+                <div class="gauge">
+                    <span>Bottom (Feet)</span>
+                    <div class="gauge-bar-bg"><div id="bar-bottom" class="gauge-bar-fill" style="background: #22c55e;"></div></div>
+                    <span id="text-bottom" class="gauge-val">0</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <h3>Visual Options</h3>
+            <label>
+                <input type="checkbox" id="chk-trails"> Show Motion Trails
+            </label>
+            <label>
+                <input type="checkbox" id="chk-heat"> Heat Map Color
+            </label>
+        </div>
+
+    </div>
+</div>
+
+<script>
+/**
+ * AIR PRESSURE SIMULATION ENGINE
+ */
+
+const canvas = document.getElementById('simCanvas');
+const ctx = canvas.getContext('2d');
+
+// --- Configuration & State ---
+let config = {
+    particleCount: 800,
+    gravity: 0.15,
+    baseSpeed: 8,
+    radius: 3,
+    friction: 1, // 1 = no energy loss (elastic)
+    showTrails: false,
+    heatMap: false
+};
+
+let width, height;
+let particles = [];
+let impacts = []; // To store visual "hit" markers
+
+// The "Person" / Observer object
+const observer = {
+    x: 0, y: 0, w: 60, h: 120,
+    color: '#e2e8f0',
+    pressure: { top: 0, side: 0, bottom: 0 }
+};
+
+// Pressure calculation buffers (to smooth out the numbers)
+let pressureBuffer = { top: [], side: [], bottom: [] };
+const BUFFER_SIZE = 20; 
+
+// --- Initialization ---
+
+function resize() {
+    width = canvas.parentElement.clientWidth;
+    height = canvas.parentElement.clientHeight;
+    canvas.width = width;
+    canvas.height = height;
+    
+    // Position observer on the ground, center screen
+    observer.x = width / 2 - observer.w / 2;
+    observer.y = height - observer.h;
+}
+
+class Particle {
+    constructor() {
+        this.reset();
+    }
+
+    reset() {
+        this.x = Math.random() * width;
+        this.y = Math.random() * (height * 0.8); // Start in top 80%
+        
+        const angle = Math.random() * Math.PI * 2;
+        const speed = config.baseSpeed * (0.5 + Math.random()); // Variation
+        
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+        this.radius = Math.random() * 2 + 1;
+    }
+
+    update() {
+        // Apply Gravity
+        this.vy += config.gravity;
+
+        // Move
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Calculate Speed for coloring
+        const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+
+        // --- Wall Collisions (Room) ---
+        
+        // Floor
+        if (this.y + this.radius > height) {
+            this.y = height - this.radius;
+            this.vy *= -1;
+        }
+        // Ceiling
+        else if (this.y - this.radius < 0) {
+            this.y = this.radius;
+            this.vy *= -1;
+        }
+
+        // Walls
+        if (this.x + this.radius > width) {
+            this.x = width - this.radius;
+            this.vx *= -1;
+        } else if (this.x - this.radius < 0) {
+            this.x = this.radius;
+            this.vx *= -1;
+        }
+
+        // --- Interaction with Observer (The Person) ---
+        // Axis Aligned Bounding Box check
+        if (this.x > observer.x - this.radius && 
+            this.x < observer.x + observer.w + this.radius &&
+            this.y > observer.y - this.radius && 
+            this.y < observer.y + observer.h + this.radius) {
+            
+            this.resolveObserverCollision();
+        }
+    }
+
+    resolveObserverCollision() {
+        // Determine which side was hit based on previous position vs current
+        // For simplicity in high speed, we look at penetration depth
+        
+        const distLeft = Math.abs(this.x - observer.x);
+        const distRight = Math.abs(this.x - (observer.x + observer.w));
+        const distTop = Math.abs(this.y - observer.y);
+        const distBottom = Math.abs(this.y - (observer.y + observer.h));
+
+        // Find minimum penetration to guess side
+        const min = Math.min(distLeft, distRight, distTop, distBottom);
+
+        let impactForce = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+        let hitType = '';
+
+        if (min === distTop) {
+            this.vy *= -1;
+            this.y = observer.y - this.radius;
+            hitType = 'top';
+            recordPressure('top', impactForce);
+        } else if (min === distBottom) {
+            this.vy *= -1;
+            this.y = observer.y + observer.h + this.radius;
+            hitType = 'bottom';
+            recordPressure('bottom', impactForce); // Rare unless floating
+        } else if (min === distLeft) {
+            this.vx *= -1;
+            this.x = observer.x - this.radius;
+            hitType = 'side';
+            recordPressure('side', impactForce);
+        } else {
+            this.vx *= -1;
+            this.x = observer.x + observer.w + this.radius;
+            hitType = 'side';
+            recordPressure('side', impactForce);
+        }
+
+        // Add visual impact effect
+        impacts.push({x: this.x, y: this.y, life: 1.0, type: hitType});
+    }
+
+    draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        
+        if (config.heatMap) {
+            const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+            const hue = Math.max(200 - (speed * 10), 0); // Blue to Red
+            ctx.fillStyle = `hsl(${hue}, 70%, 60%)`;
+        } else {
+            ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        }
+        ctx.fill();
+    }
+}
+
+function initParticles() {
+    particles = [];
+    for(let i=0; i<config.particleCount; i++) {
+        particles.push(new Particle());
+    }
+}
+
+// --- Pressure Logic ---
+
+function recordPressure(side, force) {
+    // Add force to current frame's buffer
+    observer.pressure[side] += force;
+}
+
+function updateGauges() {
+    // Smooth out the chaotic random hits
+    ['top', 'side', 'bottom'].forEach(side => {
+        pressureBuffer[side].push(observer.pressure[side]);
+        if(pressureBuffer[side].length > BUFFER_SIZE) pressureBuffer[side].shift();
+        
+        // Calculate average
+        let avg = pressureBuffer[side].reduce((a,b) => a+b, 0) / pressureBuffer[side].length;
+        
+        // Scale for display (arbitrary scale factor)
+        let displayVal = Math.floor(avg * 5); 
+        
+        // Update DOM
+        document.getElementById(`text-${side}`).innerText = displayVal;
+        document.getElementById(`bar-${side}`).style.width = Math.min(displayVal / 2, 100) + '%';
+        
+        // Reset counter for next frame
+        observer.pressure[side] = 0; 
+    });
+}
+
+// --- Rendering ---
+
+function drawObserver() {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(observer.x, observer.y, observer.w, observer.h);
+    
+    // Outline
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(observer.x, observer.y, observer.w, observer.h);
+
+    // Draw a simple face to indicate orientation
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(observer.x + observer.w/2, observer.y + 30, 15, 0, Math.PI*2); // Head
+    ctx.fill();
+}
+
+function drawImpacts() {
+    for (let i = impacts.length - 1; i >= 0; i--) {
+        let imp = impacts[i];
+        ctx.beginPath();
+        ctx.arc(imp.x, imp.y, (1.0 - imp.life) * 15, 0, Math.PI * 2);
+        
+        let color = '255, 255, 255';
+        if(imp.type === 'top') color = '244, 63, 94';
+        if(imp.type === 'side') color = '56, 189, 248';
+        
+        ctx.strokeStyle = `rgba(${color}, ${imp.life})`;
+        ctx.stroke();
+        
+        imp.life -= 0.1;
+        if (imp.life <= 0) impacts.splice(i, 1);
+    }
+}
+
+function animate() {
+    // Clear Canvas
+    if (config.showTrails) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.2)'; // Trail effect
+        ctx.fillRect(0, 0, width, height);
+    } else {
+        ctx.clearRect(0, 0, width, height);
+    }
+
+    // Draw Particles
+    particles.forEach(p => {
+        p.update();
+        p.draw();
+    });
+
+    // Draw Observer
+    drawObserver();
+
+    // Draw Impacts
+    drawImpacts();
+
+    updateGauges();
+
+    requestAnimationFrame(animate);
+}
+
+// --- UI Events ---
+
+// Count
+document.getElementById('inp-count').addEventListener('input', (e) => {
+    config.particleCount = parseInt(e.target.value);
+    document.getElementById('val-count').innerText = config.particleCount;
+    initParticles();
+});
+
+// Gravity
+document.getElementById('inp-gravity').addEventListener('input', (e) => {
+    config.gravity = parseFloat(e.target.value);
+    let label = config.gravity < 0.05 ? "Zero G" : (config.gravity > 0.4 ? "Heavy" : "Normal");
+    document.getElementById('val-gravity').innerText = label;
+});
+
+// Speed
+document.getElementById('inp-speed').addEventListener('input', (e) => {
+    // We need to re-normalize velocities to new speed
+    let newSpeed = parseFloat(e.target.value);
+    let ratio = newSpeed / config.baseSpeed;
+    config.baseSpeed = newSpeed;
+    
+    particles.forEach(p => {
+        p.vx *= ratio;
+        p.vy *= ratio;
+    });
+    
+    document.getElementById('val-speed').innerText = newSpeed > 15 ? "Hot" : (newSpeed < 4 ? "Cold" : "Normal");
+});
+
+document.getElementById('chk-trails').addEventListener('change', (e) => {
+    config.showTrails = e.target.checked;
+});
+
+document.getElementById('chk-heat').addEventListener('change', (e) => {
+    config.heatMap = e.target.checked;
+});
+
+// Start
+window.addEventListener('resize', () => {
+    resize();
+    initParticles();
+});
+
+resize();
+initParticles();
+animate();
+
+</script>
+</body>
+</html>
