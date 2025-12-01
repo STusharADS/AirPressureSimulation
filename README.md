@@ -1,7 +1,7 @@
 https://github.com/user-attachments/assets/828c0829-5939-41a2-9d32-f8f3a522d039
 
 
-Your intuition about "weight pressing only from the top" is correct for solids. If you stack bricks on your head, you only feel pressure on the top. But air doesn't behave like a stack of bricks; it behaves like a box of hyperactive, bouncing balls.
+Our intuition about "weight pressing only from the top" is correct for solids. If you stack bricks on your head, you only feel pressure on the top. But air doesn't behave like a stack of bricks; it behaves like a box of hyperactive, bouncing balls.
 
 The Mental Switch: From Bricks to Bees
 To visualize this, we need to change your mental model:
